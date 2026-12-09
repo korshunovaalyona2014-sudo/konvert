@@ -560,17 +560,43 @@ async function buildSTL() {
   const fb = solid.boundingBox();
   return { blob: new Blob([buf], { type: 'model/stl' }), size: [fb.max[0] - fb.min[0], fb.max[1] - fb.min[1]], name: v.name };
 }
+// внутри Claude обычное скачивание закрыто: там файл сохраняется через «downloads», упакованным в zip
+let DL = null;
+(async () => { try { DL = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { DL = null; } })();
+function crc32(u8) {
+  let t = crc32.t; if (!t) { t = crc32.t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
+  let c = -1; for (let i = 0; i < u8.length; i++) c = t[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0;
+}
+function zip(name, u8) {   // один файл без сжатия
+  const nm = new TextEncoder().encode(name), crc = crc32(u8), sz = u8.length;
+  const lh = new DataView(new ArrayBuffer(30));
+  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(12, 0x21, true); lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, nm.length, true);
+  const ch = new DataView(new ArrayBuffer(46));
+  ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(14, 0x21, true); ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, nm.length, true);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nm.length, true); end.setUint32(16, 30 + nm.length + sz, true);
+  return new Blob([lh, nm, u8, ch, nm, end]);
+}
 document.getElementById('stlBtn').addEventListener('click', async e => {
   const btn = e.currentTarget, note = document.getElementById('stlNote'), old = btn.textContent;
   btn.disabled = true; btn.textContent = 'Собираю STL…';
   try {
     const r = await buildSTL();
-    const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob);
-    a.download = 'konvert-' + r.name.replace(/[^\wа-яё]+/gi, '-').toLowerCase().replace(/^-|-$/g, '') + '.stl';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    note.textContent = `Готово: ${a.download}, ${r.size[0].toFixed(0)} × ${r.size[1].toFixed(0)} × 0,68 мм. В Bambu Studio поставьте паузу на 0,36 мм под фатин.`;
+    const file = 'konvert-' + r.name.replace(/[^\wа-яё]+/gi, '-').toLowerCase().replace(/^-|-$/g, '') + '.stl';
+    const done = `${r.size[0].toFixed(0)} × ${r.size[1].toFixed(0)} × 0,68 мм. В Bambu Studio поставьте паузу на 0,36 мм под фатин.`;
+    if (DL) {
+      note.textContent = 'Модель готова. Подтвердите сохранение.';
+      await DL.save({ filename: file.replace(/\.stl$/, '.zip'), data: zip(file, new Uint8Array(await r.blob.arrayBuffer())) });
+      note.textContent = `Сохранено: ${file} внутри zip, ${done}`;
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = file;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      note.textContent = `Готово: ${file}, ${done}`;
+    }
   } catch (err) {
-    note.textContent = 'Не получилось собрать STL: ' + err.message + '. Попробуйте ещё раз или выберите другой шрифт.';
+    const c = err && err.code;
+    note.textContent = c === 'declined' ? 'Сохранение отменено.' : c === 'rate_limited' ? 'Окно сохранения уже открыто — подождите и нажмите ещё раз.'
+      : 'Не получилось собрать STL: ' + ((err && err.message) || c || err) + '. Попробуйте ещё раз или выберите другой шрифт.';
   } finally { btn.disabled = false; btn.textContent = old; }
 });
 </script>
