@@ -22,6 +22,9 @@ h1 { font: 400 clamp(34px, 6vw, 58px)/1.05 var(--display); margin: 0; text-wrap:
 .main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 @media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
 .views { display: grid; gap: 24px; min-width: 0; }
+.stlBtn { font: 600 15px var(--body); color: #1d1513; background: var(--accent); border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer; justify-self: start; }
+.stlBtn:disabled { opacity: .6; cursor: progress; }
+.stlBtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* сворачиваемые разделы: стрелка-шеврон у заголовка */
 .fold-h { all: unset; display: flex; align-items: center; gap: 8px; cursor: pointer; width: 100%; box-sizing: border-box; }
 .fold-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
@@ -73,7 +76,7 @@ dd { margin: 0; font: 500 13px/1.6 var(--mono); font-variant-numeric: tabular-nu
   <header>
     <div class="eyebrow">Конверт-приглашение · A6 · кружево на фатине · осень</div>
     <h1 id="title">Александр и Ксения</h1>
-    <p class="lede">Шаблон для 3D-печати на фатине. Ботанические узоры, векторизованные по референсам: ветви непрерывно проходят через все клапаны. Тонкий двойной картуш с именами — на верхнем клапане или на обороте, на выбор.</p>
+    <p class="lede">Шаблон для 3D-печати на фатине. Ботанические узоры, векторизованные по референсам: ветви непрерывно проходят через все клапаны. Тонкий овальный картуш с именами — на верхнем клапане или на обороте, на выбор.</p>
   </header>
 
   <div class="main">
@@ -121,6 +124,10 @@ dd { margin: 0; font: 500 13px/1.6 var(--mono); font-variant-numeric: tabular-nu
           <label for="n1">Жених<input id="n1" value="Александр" maxlength="14"></label>
           <label for="n2">Невеста<input id="n2" value="Ксения" maxlength="14"></label>
         </div>
+      </div>
+      <div class="group"><h2>Печать</h2>
+        <button type="button" class="stlBtn" id="stlBtn">Скачать STL</button>
+        <p class="note" id="stlNote">STL собирается прямо здесь, по текущим настройкам: узор, масштаб, сдвиг, овал, имена и шрифт. Развёртка ромбом по центру стола 256 × 256, толщина 0,68 мм (0,2 + 3 × 0,16). Пауза под фатин — на 0,36 мм.</p>
       </div>
       <div class="group"><h2>Размеры</h2>
         <dl>
@@ -222,12 +229,10 @@ function placePattern() {
 // рамка овала на задней стенке
 function backFrame(g) {
   el('ellipse', { class: 'backFrameEl', cx: W / 2, rx: CART.rx - 0.45, ry: CART.ry - 0.45, fill: 'none', 'stroke-width': 0.9 }, g);
-  el('ellipse', { class: 'backFrameEl', cx: W / 2, rx: CART.rx - 2.1 - 0.225, ry: CART.ry - 2.1 - 0.225, fill: 'none', 'stroke-width': 0.45 }, g);
 }
-// рамка овала: двойная тонкая линия (0,9 и 0,45 мм), в координатах развёртки
+// рамка овала: одна тонкая линия 0,9 мм, в координатах развёртки
 function cartFrame(g) {
   el('ellipse', { class: 'cartFrameEl', rx: CART.rx - 0.45, ry: CART.ry - 0.45, fill: 'none', 'stroke-width': 0.9 }, g);
-  el('ellipse', { class: 'cartFrameEl', rx: CART.rx - 2.1 - 0.225, ry: CART.ry - 2.1 - 0.225, fill: 'none', 'stroke-width': 0.45 }, g);
 }
 // высота овала: cy — центр в сложенном виде (мм от низа конверта); в развёртке 2H + G − cy
 const CY0 = 2 * H + G - CART.y, CY_MIN = 79, CY_MAX = 93;
@@ -376,6 +381,7 @@ function names() {
   document.getElementById('title').textContent = `${a} и ${b}`;
 }
 const FONTS = [['Script Thin Pen', 'Script Thin Pen'], ['Great Vibes', 'Great Vibes'], ['Marck Script', 'Marck Script']];
+const FONT_BUF = {};   // загруженные пользователем шрифты — для контуров имён в STL
 function chips(boxId, items, key, swatch, onPick) {
   const box = document.getElementById(boxId);
   for (const [label, val] of items) {
@@ -437,7 +443,8 @@ document.getElementById('fontFile').addEventListener('change', async ev => {
   for (const file of ev.target.files) {
     try {
       const name = file.name.replace(/\.[^.]+$/, '');
-      const face = new FontFace(name, await file.arrayBuffer());
+      const buf = await file.arrayBuffer(); FONT_BUF[name] = buf;
+      const face = new FontFace(name, buf);
       await face.load(); document.fonts.add(face);
       FONTS.push([name, name]);
       chips('font', [[name, name]], 'font', f => '<b style="font: 400 18px ' + fontCss(f) + '; width: 22px; text-align: center">А</b>', applyFont);
@@ -463,6 +470,109 @@ for (const key of ['lace', 'tulle', 'card']) {
 document.getElementById('n1').addEventListener('input', names);
 document.getElementById('n2').addEventListener('input', names);
 paint(); names(); layoutNames(); applyFont(); placePattern();
+
+// ---------- STL: та же геометрия, что на развёртке (как stl.mjs в генераторе) ----------
+const FONT_FILES = { 'Great Vibes': 'fonts/GreatVibes-Regular.ttf', 'Marck Script': 'https://raw.githubusercontent.com/google/fonts/main/ofl/marckscript/MarckScript-Regular.ttf' };
+async function fontBuffer(name) {
+  if (FONT_BUF[name]) return FONT_BUF[name];
+  if (name === 'Script Thin Pen') {   // шрифт встроен в страницу как data:-URL в @font-face
+    for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      for (const r of rules) { const m = /data:font\/ttf;base64,([^)"']+)/.exec(r.cssText || ''); if (m && /Script Thin Pen/.test(r.cssText)) return Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)).buffer; } }
+  }
+  if (FONT_FILES[name]) { const r = await fetch(FONT_FILES[name]); if (r.ok) return r.arrayBuffer(); }
+  throw new Error('нет файла шрифта «' + name + '»');
+}
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('не загрузилась библиотека ' + src)); document.head.appendChild(s); });
+const parsePath = d => d.split('M').filter(Boolean).map(s => s.replace(/Z$/, '').split('L').map(p => p.trim().split(' ').map(Number)));
+// контуры надписи: как в браузере — text-anchor middle, letter-spacing после каждой буквы
+function textPolys(font, lines, size, track) {
+  const polys = [];
+  for (const { text, x, y } of lines) {
+    const gl = font.stringToGlyphs(text), k = size / font.unitsPerEm;
+    const total = gl.reduce((a, g) => a + g.advanceWidth * k + track, 0);
+    let cx = x - total / 2;
+    for (const g of gl) {
+      let cur = null, last = null;
+      const P = (px, py) => [cx + px * k, y + py * k];
+      for (const c of g.getPath(0, 0, font.unitsPerEm).commands) {   // координаты шрифта: y вниз
+        const pt = (px, py) => P(px, -py);
+        if (c.type === 'M') { if (cur && cur.length > 2) polys.push(cur); cur = [pt(c.x, c.y)]; last = [c.x, c.y]; }
+        else if (c.type === 'L') { cur.push(pt(c.x, c.y)); last = [c.x, c.y]; }
+        else if (c.type === 'Q') { for (let i = 1; i <= 8; i++) { const t = i / 8, u = 1 - t; cur.push(pt(u * u * last[0] + 2 * u * t * c.x1 + t * t * c.x, u * u * last[1] + 2 * u * t * c.y1 + t * t * c.y)); } last = [c.x, c.y]; }
+        else if (c.type === 'C') { for (let i = 1; i <= 10; i++) { const t = i / 10, u = 1 - t; cur.push(pt(u ** 3 * last[0] + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t ** 3 * c.x, u ** 3 * last[1] + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t ** 3 * c.y)); } last = [c.x, c.y]; }
+        else if (c.type === 'Z') { if (cur && cur.length > 2) polys.push(cur); cur = null; }
+      }
+      if (cur && cur.length > 2) polys.push(cur);
+      cx += g.advanceWidth * k + track;
+    }
+  }
+  return polys;
+}
+async function buildSTL() {
+  if (!window.opentype) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js');
+  const Module = (await import('https://cdn.jsdelivr.net/npm/manifold-3d@3.0.0/manifold.js')).default;
+  const wasm = await Module(); wasm.setup();
+  const { CrossSection: CS, Manifold } = wasm;
+  const cs = polys => CS.ofPolygons(polys, 'NonZero');
+  const U = list => CS.union(list.filter(c => c && !c.isEmpty()));
+  const ell = (rx, ry, x, y) => CS.circle(1, 128).scale([rx, ry]).translate([x, y]);
+  const unfold = { left: c => c.mirror([1, 0]).translate([-G, 0]), right: c => c.mirror([1, 0]).translate([2 * W + G, 0]), top: c => c.mirror([0, 1]).translate([0, 2 * H + G]), bottom: c => c.mirror([0, 1]).translate([0, -G]) };
+  const mirrorX = c => c.mirror([1, 0]).translate([W, 0]);
+  const v = D.variants.find(x => x.key === state.variant);
+  // узор
+  const raw = cs(parsePath(v.pat));
+  const tiled = U([raw, raw.mirror([1, 0]), raw.mirror([1, 0]).translate([2 * W, 0])]);
+  const front = tiled.translate([-W / 2, -H / 2]).scale([state.ps, state.ps]).translate([W / 2 + state.dx, H / 2 + state.dy]);
+  const backP = mirrorX(front);
+  // овал и имена
+  const rx = ov.w / 2, ry = ov.h / 2, half = state.lead / 2, c = state.size * 0.34, centre = side === 'front' ? cy : by;
+  const a = document.getElementById('n1').value.trim() || 'Александр', b = document.getElementById('n2').value.trim() || 'Ксения';
+  const font = opentype.parse(await fontBuffer(state.font));
+  let text = cs(textPolys(font, [{ text: a, x: W / 2, y: centre + half - c }, { text: '& ' + b, x: W / 2, y: centre - half - c }], state.size, state.track));
+  if (state.weight > 0) text = text.offset(state.weight / 2, 'Round');
+  const frame = ell(rx, ry, W / 2, centre).subtract(ell(rx - 0.9, ry - 0.9, W / 2, centre));
+  const hole = ell(rx + 2.5, ry + 2.5, W / 2, centre);
+  // панели развёртки
+  const parts = [];
+  for (const k of ['left', 'right', 'bottom', 'top']) {
+    let m = front.intersect(cs(parsePath(D.clip[k])));
+    if (k === 'top' && side === 'front') m = m.subtract(hole);
+    parts.push(cs(parsePath(D.border[k])), unfold[k](m));
+  }
+  let bodyLace = backP.intersect(cs(parsePath(D.clip.body)));
+  if (side === 'back') bodyLace = bodyLace.subtract(hole);
+  parts.push(cs(parsePath(D.border.body)), bodyLace);
+  parts.push(side === 'back' ? mirrorX(U([text, frame])) : unfold.top(U([text, frame])));
+  const flat = U(U(parts).decompose().filter(p => p.area() >= 0.4));   // без пылинок меньше 0,4 мм²
+  // 3D: 0,68 мм, ромбом по центру стола 256 × 256
+  let solid = Manifold.extrude(flat.rotate(45), 0.68);
+  const bb = solid.boundingBox();
+  solid = solid.translate([128 - (bb.min[0] + bb.max[0]) / 2, 128 - (bb.min[1] + bb.max[1]) / 2, -bb.min[2]]);
+  const mesh = solid.getMesh(), n = mesh.numProp, vp = mesh.vertProperties, tv = mesh.triVerts, nt = tv.length / 3;
+  const buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf);
+  dv.setUint32(80, nt, true);
+  for (let i = 0; i < nt; i++) {
+    const o = 84 + i * 50, P = [0, 1, 2].map(j => { const q = tv[i * 3 + j] * n; return [vp[q], vp[q + 1], vp[q + 2]]; });
+    const u = P[1].map((x, j) => x - P[0][j]), w = P[2].map((x, j) => x - P[0][j]);
+    const nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0], l = Math.hypot(nx, ny, nz) || 1;
+    [nx / l, ny / l, nz / l, ...P.flat()].forEach((x, j) => dv.setFloat32(o + j * 4, x, true));
+  }
+  const fb = solid.boundingBox();
+  return { blob: new Blob([buf], { type: 'model/stl' }), size: [fb.max[0] - fb.min[0], fb.max[1] - fb.min[1]], name: v.name };
+}
+document.getElementById('stlBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget, note = document.getElementById('stlNote'), old = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Собираю STL…';
+  try {
+    const r = await buildSTL();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob);
+    a.download = 'konvert-' + r.name.replace(/[^\wа-яё]+/gi, '-').toLowerCase().replace(/^-|-$/g, '') + '.stl';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note.textContent = `Готово: ${a.download}, ${r.size[0].toFixed(0)} × ${r.size[1].toFixed(0)} × 0,68 мм. В Bambu Studio поставьте паузу на 0,36 мм под фатин.`;
+  } catch (err) {
+    note.textContent = 'Не получилось собрать STL: ' + err.message + '. Попробуйте ещё раз или выберите другой шрифт.';
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
 </script>
 
 </body></html>
